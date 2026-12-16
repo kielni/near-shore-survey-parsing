@@ -76,7 +76,7 @@ def test_parse_all(monkeypatch: pytest.MonkeyPatch) -> None:
     assert aws.put_object.call_args.kwargs["Bucket"] == "bucket"
     assert json.loads(aws.put_object.call_args.kwargs["Body"]) == responses
     # Sheets: adds a row for each of the 87 fronds measured, highlights the
-    # unsure cells in the new rows, and records the scan.
+    # uncertain cells in the new rows, and records the scan.
     sheets.open_by_key.assert_called_with("spreadsheet")
     results.append_rows.assert_called_once()
     rows = results.append_rows.call_args.args[0]

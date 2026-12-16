@@ -4,9 +4,9 @@ The model transcribes each cell as written; this module applies the sheet's
 conventions ("E" is 11, "*" marks a broken stipe, dashes are 0) and builds
 one row per frond, in the layout of the lab's fronds_pull_down_long worksheet.
 
-The model gives no confidence scores, only the names of the fields it is
-unsure of in each plant row. Those get confidence 0.0 and the rest 1.0,
-halved where the conversion had to guess.
+A cell is uncertain, and highlighted in the results worksheet, if the model
+lists its field as uncertain, if the conversion had to guess, or if the
+cell has text but no value could be read from it.
 """
 
 import logging
@@ -36,9 +36,10 @@ COLUMNS = [
     "time",
     "total_frond",
     "number_grn",
-    "number_wht",
     "number_ylw",
+    "number_wht",
     "number_blk",
+    "number_blue",
     "frond",
     "frond_length",
     "damaged_stipe",
@@ -68,12 +69,6 @@ SITES = [
     Site("SQPT02", "FOR", "Shallow"),
 ]
 
-# Cells below this confidence (0-1) are highlighted in the results worksheet.
-LOW_CONFIDENCE = 0.8
-
-# Factor applied to a cell's confidence when the conversion had to guess.
-GUESS_FACTOR = 0.5
-
 # Spellings of the same tag color. Any other color keeps its own spelling.
 TAG_COLOR_ALIASES = {
     "green": "grn",
@@ -86,10 +81,10 @@ TAG_COLOR_ALIASES = {
 
 @dataclass
 class Cell:
-    """One spreadsheet value and the confidence (0-1) it was read with."""
+    """One spreadsheet value and whether it is uncertain."""
 
     value: str | float | None = None
-    confidence: float = 1.0
+    uncertain: bool = False
 
     def text(self) -> str:
         """Return the value as written to the spreadsheet (7.0 as "7")."""
@@ -103,7 +98,7 @@ class ParsedScan:
     """The spreadsheet rows for one scan.
 
     source is the scan's file in Google Drive.
-    unsure_cells lists the cells read with low confidence, as indexes into
+    uncertain_cells lists the cells to highlight, as indexes into
     rows: (2, 5) is rows[2][5]. unwritten_colors are the tag colors with
     counts on the sheet but no column in the results worksheet. plants is
     the number of plants written.
@@ -111,7 +106,7 @@ class ParsedScan:
 
     source: DriveFile
     rows: list[list[str]] = field(default_factory=list)
-    unsure_cells: list[tuple[int, int]] = field(default_factory=list)
+    uncertain_cells: list[tuple[int, int]] = field(default_factory=list)
     unwritten_colors: set[str] = field(default_factory=set)
     plants: int = 0
 
@@ -128,8 +123,7 @@ def parse_number(text: str) -> tuple[float | None, bool]:
     """Read a number using the sheet conventions.
 
     Returns the value and whether it was a guess. "-", "Ø" and "0" are 0;
-    "E" is 11, alone or as the integer part ("E.3" is 11.3). "E3" is read as
-    11.3, a guess that the decimal point was missed.
+    "E" is 11, alone or as the integer part ("E.3" and "E3" are 11.3).
     """
     text = text.strip().replace(",", ".").replace("..", ".")
     if not text:
@@ -145,37 +139,44 @@ def parse_number(text: str) -> tuple[float | None, bool]:
         guess = True
     match = re.fullmatch(r"[Ee]\.?(\d)", text)
     if match:
-        return 11 + int(match.group(1)) / 10, guess or "." not in text
+        return 11 + int(match.group(1)) / 10, guess
     try:
         return float(text), guess
     except ValueError:
         return None, False
 
 
-def parse_count(text: str, confidence: float) -> Cell:
+def read_cell(text: str, value: str | float | None, uncertain: bool) -> Cell:
+    """Return a cell, also uncertain if it has text but no value."""
+    return Cell(value, uncertain or (value is None and text.strip() != ""))
+
+
+def parse_count(text: str, uncertain: bool) -> Cell:
     """Read a whole number, such as a stipe or tag count."""
     value, guess = parse_number(text)
     if value is not None and not value.is_integer():
         value = None
-    return Cell(value, confidence * GUESS_FACTOR if guess else confidence)
+    return read_cell(text, value, uncertain or guess)
 
 
-def parse_rep(text: str, confidence: float) -> Cell:
+def parse_rep(text: str, uncertain: bool) -> Cell:
     """Read a plant ID, ignoring a tick mark read as a letter ("J 1")."""
-    cell = parse_count(text, confidence)
+    cell = parse_count(text, uncertain)
     numbers = re.findall(r"\d+", text)
     if cell.value is None and len(numbers) == 1:
-        return Cell(float(numbers[0]), confidence * GUESS_FACTOR)
+        return Cell(float(numbers[0]), True)
     return cell
 
 
-def parse_length(text: str, confidence: float) -> tuple[Cell, Cell]:
+def parse_length(text: str, uncertain: bool) -> tuple[Cell, Cell]:
     """Read a frond length in meters and whether its stipe is damaged.
 
     "*" anywhere marks a damaged stipe. A leading or trailing "x" or "+" is
     probably a misread "*", so it counts too, as a guess. A length over 31
     with no decimal point lost it ("150" is 15.0), also a guess.
     """
+    if not text.strip():
+        return Cell(), Cell()
     damaged = "*" in text
     number = text.replace("*", "").strip()
     guess = False
@@ -188,25 +189,22 @@ def parse_length(text: str, confidence: float) -> tuple[Cell, Cell]:
     if value is not None and "." not in number and value > 31:
         value = float(f"{number[:-1]}.{number[-1]}")
         guess = True
-    if guess:
-        confidence *= GUESS_FACTOR
-    if value is None and not damaged:
-        return Cell(), Cell()
-    return Cell(value, confidence), Cell("yes" if damaged else "no", confidence)
+    uncertain = uncertain or guess
+    damaged_cell = Cell("yes" if damaged else "no", uncertain)
+    return read_cell(text, value, uncertain), damaged_cell
 
 
-def parse_depth(text: str, confidence: float) -> tuple[Cell, Cell]:
+def parse_depth(text: str, uncertain: bool) -> tuple[Cell, Cell]:
     """Read a depth, and the unit if one is written with it ("29ft")."""
     text = text.strip()
     unit = Cell()
     value, guess = parse_number(re.sub(r"[A-Za-z]+$", "", text))
-    if guess:
-        confidence *= GUESS_FACTOR
+    uncertain = uncertain or guess
     if re.search(r"f(ee)?t", text, re.IGNORECASE):
-        unit = Cell("Feet", confidence)
+        unit = Cell("Feet", uncertain)
     elif re.search(r"\d\s*m$", text, re.IGNORECASE):
-        unit = Cell("Meters", confidence)
-    return Cell(value, confidence), unit
+        unit = Cell("Meters", uncertain)
+    return read_cell(text, value, uncertain), unit
 
 
 def parse_time(text: str) -> str | None:
@@ -280,14 +278,14 @@ def read_site(page: FrondPage) -> Cell:
     for text in texts:
         site, guess = parse_site(text)
         if site is not None:
-            return Cell(site, GUESS_FACTOR if guess else 1.0)
-    return Cell(None, 0.0)
+            return Cell(site, guess)
+    return Cell(None, True)
 
 
 def page_cells(page: FrondPage) -> dict[str, Cell]:
     """Return the cells every row of a page shares, read from its header.
 
-    A site or date that can't be read stays blank, with confidence 0.0.
+    A site or date that can't be read stays blank and is uncertain.
     """
     site = read_site(page)
     details = next((s for s in SITES if s.code == site.value), Site("", "", ""))
@@ -296,7 +294,7 @@ def page_cells(page: FrondPage) -> dict[str, Cell]:
         "site": site,
         "site_type": Cell(details.site_type),
         "zone": Cell(details.zone),
-        "date": Cell(survey_date, 0.0 if survey_date is None else 1.0),
+        "date": Cell(survey_date, survey_date is None),
     }
 
 
@@ -322,10 +320,8 @@ def is_free_text(text: str) -> bool:
     return any(word.lower() not in units for word in re.findall(r"[A-Za-z]{2,}", text))
 
 
-def plant_texts(
-    plant: FrondRow, tag_columns: list[str]
-) -> list[tuple[str, str, float]]:
-    """Return a plant's cells in sheet order, as (column, text, confidence).
+def plant_texts(plant: FrondRow, tag_columns: list[str]) -> list[tuple[str, str, bool]]:
+    """Return a plant's cells in sheet order, as (column, text, uncertain).
 
     Frond lengths are named F1 to F12; other cells by their results column.
     """
@@ -346,10 +342,8 @@ def plant_texts(
         (f"F{n}", text, {"frond_lengths"})
         for n, text in enumerate(plant.frond_lengths[:12], start=1)
     ]
-    unsure = set(plant.uncertain)
-    return [
-        (column, text, 0.0 if names & unsure else 1.0) for column, text, names in cells
-    ]
+    uncertain = set(plant.uncertain)
+    return [(column, text, bool(names & uncertain)) for column, text, names in cells]
 
 
 def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
@@ -361,17 +355,17 @@ def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
     cells: dict[str, Cell] = {}
     fronds: list[dict[str, Cell]] = []
     words: list[str] = []
-    for column, text, confidence in plant_texts(plant, page.tag_columns):
+    for column, text, uncertain in plant_texts(plant, page.tag_columns):
         if is_free_text(text):
             words.append(text.strip())
         elif column == "plant_ID":
-            cells[column] = parse_rep(text, confidence)
+            cells[column] = parse_rep(text, uncertain)
         elif column == "depth":
-            cells[column], cells["depth_units"] = parse_depth(text, confidence)
+            cells[column], cells["depth_units"] = parse_depth(text, uncertain)
         elif column == "time":
-            cells[column] = Cell(parse_time(text), confidence)
+            cells[column] = read_cell(text, parse_time(text), uncertain)
         elif column.startswith("F"):
-            length, damaged = parse_length(text, confidence)
+            length, damaged = parse_length(text, uncertain)
             if damaged.value is not None:
                 fronds.append(
                     {
@@ -381,7 +375,7 @@ def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
                     }
                 )
         else:
-            cells[column] = parse_count(text, confidence)
+            cells[column] = parse_count(text, uncertain)
     # A unit written in the row wins; otherwise the unit circled on the page.
     depth = cells.get("depth", Cell())
     if depth.value is not None and cells["depth_units"].value is None:
@@ -402,10 +396,11 @@ def build_rows(source: DriveFile, pages: list[FrondPage]) -> ParsedScan:
     """Return a sheet's spreadsheet rows, in page and row order.
 
     Each page has its own header, so its rows take their site and date from
-    it. Observer and buddy stay blank.
+    it. Observer and buddy stay blank. A page's notes go on its first row.
     """
     result = ParsedScan(source)
     for page in pages:
+        first_row = len(result.rows)
         shared = {"name_of_data_enterer": Cell(MODEL)} | page_cells(page)
         for plant in page.rows:
             if not has_data(plant):
@@ -417,10 +412,14 @@ def build_rows(source: DriveFile, pages: list[FrondPage]) -> ParsedScan:
             for plant_row in plant_rows(plant, page):
                 cells = shared | plant_row
                 row = [cells.get(column, Cell()) for column in COLUMNS]
-                result.unsure_cells += [
+                result.uncertain_cells += [
                     (len(result.rows), n)
                     for n, cell in enumerate(row)
-                    if cell.confidence < LOW_CONFIDENCE
+                    if cell.uncertain
                 ]
                 result.rows.append([cell.text() for cell in row])
+        if page.notes and len(result.rows) > first_row:
+            row_text = result.rows[first_row]
+            column = COLUMNS.index("notes")
+            row_text[column] = "; ".join(filter(None, [row_text[column], *page.notes]))
     return result

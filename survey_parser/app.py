@@ -1,14 +1,15 @@
 """Parse new survey scans from Google Drive into Google Sheets.
 
 Run once a day as a Lambda function.
-  - find the scans that aren't in the spreadsheet's files worksheet
+  - find the scans that aren't in the spreadsheet's parsed worksheet
   - transcribe with OpenAI
-  - append the rows to the results worksheet
   - save OpenAI's responses to S3
+  - append the rows to the results worksheet
+  - add the scan to the parsed worksheet
   - post a summary to Slack
 
-A scan that fails is left out of the files worksheet, so the next run
-tries it again.
+The parser leaves a failed scan out of the parsed worksheet, so the next
+run tries it again.
 
 Run locally:
 
@@ -25,6 +26,7 @@ import httpx
 from fronds.rows import ParsedScan, build_rows
 from fronds.schema import FrondPage
 from openai import OpenAIError
+from openai.types.responses import Response
 from pydantic import ValidationError
 from transcribe import render_pages, transcribe_page
 from util import (
@@ -37,9 +39,14 @@ from util import (
 )
 
 log = logging.getLogger(__name__)
+logging.getLogger().setLevel(logging.INFO)
+# httpx logs every URL at INFO; don't want to log the Slack webhook URL
+logging.getLogger("httpx").setLevel(logging.WARNING)
 
 
 PARSED_WORKSHEET = "parsed"
+# max Lambda run time is 15 minutes; parse only this PDFs per run
+MAX_SCANS = 10
 
 
 class ScanError(Exception):
@@ -47,31 +54,29 @@ class ScanError(Exception):
 
 
 def find_new_scans() -> list[DriveFile]:
-    """Return the scans in the Drive folder have not been parsed."""
+    """Return the scans in the Drive folder that have not been parsed."""
     # load already parsed file ids
     spreadsheet = open_spreadsheet(get_parameter("FRONDS_SPREADSHEET_ID"))
     worksheet = spreadsheet.worksheet(PARSED_WORKSHEET)
     parsed_ids = {str(file_id) for file_id in worksheet.col_values(1)[1:]}
 
-    drive = open_drive()
     folder_id = get_parameter("FRONDS_SCAN_FOLDER_ID")
-    scans = [scan for scan in list_pdfs(drive, folder_id) if scan.id not in parsed_ids]
+    scans = [scan for scan in list_pdfs(folder_id) if scan.id not in parsed_ids]
     log.info(f"found {len(scans)} new scans to parse")
     return scans
 
 
-def parse_scan(scan: DriveFile, schema: type[FrondPage]) -> ParsedScan:
-    """Transcribe one scan and return its spreadsheet rows.
+def parse_scan(scan: DriveFile, schema: type[FrondPage]) -> list[FrondPage]:
+    """Download a scan, transcribe it with OpenAI and return its pages.
 
-    The complete responses, one per page, go to S3 before their output is
-    checked, so a response that fails the check is kept. They are named by
-    Drive file ID, since two scans can have the same name.
+    Save the complete responses to S3 before checking them against the
+    schema, so a response that fails the check is kept.
     """
     log.info(f"downloading {scan} for parsing")
     pdf = (
         open_drive().files().get_media(fileId=scan.id, supportsAllDrives=True).execute()
     )
-    responses = []
+    responses: list[Response] = []
     try:
         pdf_pages = render_pages(pdf)
         for idx, png in enumerate(pdf_pages):
@@ -92,13 +97,9 @@ def parse_scan(scan: DriveFile, schema: type[FrondPage]) -> ParsedScan:
         pages = [schema.model_validate_json(r.output_text) for r in responses]
         log.info(f"parsed {len(pages)} into schema")
     except ValidationError as error:
-        log.error(f"{scan.id}: {error}")
+        log.error(f"{scan}: {error}")
         raise ScanError("OpenAI's answer was incomplete") from error
-    parsed = build_rows(scan, pages)
-    log.info(f"parsed {len(parsed.rows)} rows from {scan.name}")
-    if not parsed.rows:
-        raise ScanError("no plants were found on the sheet")
-    return parsed
+    return pages
 
 
 def save_results(
@@ -107,14 +108,12 @@ def save_results(
     """Add parsed results to the spreadsheet."""
     spreadsheet = open_spreadsheet(get_parameter("FRONDS_SPREADSHEET_ID"))
     worksheet = spreadsheet.worksheet(get_parameter("FRONDS_RESULTS_SHEET"))
-    append_rows(worksheet, results.rows, results.unsure_cells)
-    log.info(f"wrote {len(results.rows)} rows to fronds results sheet")
+    append_rows(worksheet, results.rows, results.uncertain_cells)
 
     worksheet = spreadsheet.worksheet(PARSED_WORKSHEET)
     source = results.source
     line = [source.id, source.name, datetime.now().isoformat(), str(len(results.rows))]
     append_rows(worksheet, [line], [])
-    log.info(f"added {source.id}, {source.name} to parsed sheet")
 
 
 def post_summary(messages: list[str]) -> None:
@@ -133,9 +132,12 @@ def parse_all() -> None:
     """Parse the new frond scans and post a summary to Slack."""
     scans = find_new_scans()
     messages: list[str] = []
-    for scan in scans[:10]:
+    for scan in scans[:MAX_SCANS]:
         try:
-            results = parse_scan(scan, FrondPage)
+            results = build_rows(scan, parse_scan(scan, FrondPage))
+            log.info(f"parsed {len(results.rows)} rows from {scan.name}")
+            if not results.rows:
+                raise ScanError("no plants were found on the sheet")
             save_results(results)
             messages.append(results.summary())
         except ScanError as error:
@@ -153,9 +155,5 @@ def handler(event: dict[str, Any], context: Any) -> None:
 
 if __name__ == "__main__":
     logging.basicConfig(format="%(asctime)s %(name)s %(message)s")
-    # Lambda adds its own handler, which makes basicConfig do nothing.
-    logging.getLogger().setLevel(logging.INFO)
-    # httpx logs every URL at INFO, and the Slack webhook URL is a secret.
-    logging.getLogger("httpx").setLevel(logging.WARNING)
 
     parse_all()

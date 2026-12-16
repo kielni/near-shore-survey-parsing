@@ -42,8 +42,9 @@ def open_drive() -> Any:
     return build("drive", "v3", credentials=credentials, cache_discovery=False)
 
 
-def list_pdfs(drive: Any, folder_id: str) -> list[DriveFile]:
+def list_pdfs(folder_id: str) -> list[DriveFile]:
     """Return the PDFs in a Drive folder, oldest first."""
+    drive = open_drive()
     result: Any = (
         drive.files()
         .list(
@@ -73,11 +74,11 @@ def open_spreadsheet(spreadsheet_id: str) -> gspread.Spreadsheet:
 def append_rows(
     worksheet: gspread.Worksheet,
     rows: list[list[str]],
-    unsure_cells: list[tuple[int, int]],
+    uncertain_cells: list[tuple[int, int]],
 ) -> None:
-    """Append rows to a worksheet and highlight the low-confidence cells.
+    """Append rows to a worksheet and highlight the uncertain cells.
 
-    unsure_cells lists the cells read with low confidence, as indexes into
+    uncertain_cells lists the cells to highlight, as indexes into
     rows: (2, 5) is rows[2][5]. Values are written as they are (RAW), so
     Sheets doesn't convert dates and times.
     """
@@ -95,7 +96,7 @@ def append_rows(
             # Light yellow.
             "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.8}},
         }
-        for row, column in unsure_cells
+        for row, column in uncertain_cells
     ]
     if formats:
         worksheet.batch_format(formats)
