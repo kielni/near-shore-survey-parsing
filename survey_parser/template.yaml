@@ -1,0 +1,44 @@
+# AWS resources for the survey parser. SAM creates the function's role and the
+# schedule's role, each limited to what is listed here.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Parse new frond survey scans once a day
+
+Parameters:
+  FunctionName:
+    Type: String
+  ImageUri:
+    Type: String
+  BucketName:
+    Type: String
+
+Resources:
+  ResponsesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+
+  Parser:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Ref FunctionName
+      PackageType: Image
+      ImageUri: !Ref ImageUri
+      Architectures: [x86_64]
+      Timeout: 900
+      MemorySize: 1024
+      Policies:
+        - SSMParameterReadPolicy:
+            ParameterName: survey-parser*
+        - S3WritePolicy:
+            BucketName: !Ref BucketName
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Daily:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: cron(0 18 * * ? *)
+            ScheduleExpressionTimezone: America/Los_Angeles
+            # Change to ENABLED to start the daily runs
+            State: DISABLED

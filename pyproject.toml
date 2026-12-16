@@ -29,3 +29,10 @@ dev = [
 # Textractor ships without type hints.
 module = "textractor.*"
 ignore_missing_imports = true
+
+[tool.mypy]
+# survey_parser is a separate project with its own environment and lint.
+exclude = ["^survey_parser/"]
+
+[tool.ruff]
+extend-exclude = ["survey_parser"]
