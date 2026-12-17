@@ -21,7 +21,7 @@ test:
 build:
 	uv export --frozen --no-dev --no-emit-project -o requirements.txt > /dev/null
 	docker buildx build --platform linux/amd64 --provenance=false --load \
-		-t $(FUNCTION_NAME) .
+		-f aws/Dockerfile -t $(FUNCTION_NAME) .
 
 push: build
 	aws ecr get-login-password | docker login --username AWS --password-stdin $(REGISTRY)

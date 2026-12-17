@@ -23,6 +23,7 @@ dev = [
     "google-api-python-client-stubs>=1.40.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
+    "python-dotenv>=1.2.4",
     "ruff>=0.17.7",
 ]
 
