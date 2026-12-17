@@ -1,0 +1,55 @@
+# AWS resources for the survey parser: the bucket, the function, its role and
+# the daily schedule. aws/setup_infra.sh deploys it; see README.md.
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Parse new frond survey scans once a day
+
+Parameters:
+  FunctionName:
+    Type: String
+  ImageUri:
+    Type: String
+  BucketName:
+    Type: String
+
+Resources:
+  ResponsesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+
+  Parser:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: !Ref FunctionName
+      PackageType: Image
+      ImageUri: !Ref ImageUri
+      Architectures: [x86_64]
+      Timeout: 900
+      MemorySize: 1024
+      # The most the function's role can ever do; see aws/boundary-policy.json.
+      PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/${FunctionName}-boundary
+      # SAM adds AWSLambdaBasicExecutionRole, which lets the function write logs.
+      Policies:
+        - Statement:
+            - Sid: ReadSettings
+              Effect: Allow
+              Action: ssm:GetParameter
+              Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/survey-parser/*
+            - Sid: SaveResponses
+              Effect: Allow
+              Action: s3:PutObject
+              Resource: !Sub ${ResponsesBucket.Arn}/*
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+      Events:
+        Daily:
+          Type: ScheduleV2
+          Properties:
+            # Named after the function, so the user policy can name it.
+            Name: !Ref FunctionName
+            # SAM creates the schedule's role and applies this boundary to it.
+            PermissionsBoundary: !Sub arn:aws:iam::${AWS::AccountId}:policy/${FunctionName}-boundary
+            ScheduleExpression: cron(0 18 * * ? *)
+            ScheduleExpressionTimezone: America/Los_Angeles
+            State: ENABLED
