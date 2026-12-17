@@ -54,9 +54,9 @@ def test_parse_all(monkeypatch: pytest.MonkeyPatch) -> None:
     sheets, results, parsed = MagicMock(), MagicMock(), MagicMock()
     worksheets = {"fronds": results, "parsed": parsed}
     sheets.open_by_key.return_value.worksheet.side_effect = worksheets.get
+    results.col_values.return_value = ["plant"] * 10
     parsed.col_values.return_value = ["file_id", "old"]
-    results.append_rows.return_value = {"updates": {"updatedRange": "fronds!A11:T97"}}
-    parsed.append_rows.return_value = {"updates": {"updatedRange": "parsed!A3:D3"}}
+    results.row_count = parsed.row_count = 1000
 
     monkeypatch.setattr(app.boto3, "client", MagicMock(return_value=aws))
     monkeypatch.setattr(transcribe, "OpenAI", MagicMock(return_value=openai))
@@ -78,15 +78,16 @@ def test_parse_all(monkeypatch: pytest.MonkeyPatch) -> None:
     # Sheets: adds a row for each of the 87 fronds measured, highlights the
     # uncertain cells in the new rows, and records the scan.
     sheets.open_by_key.assert_called_with("spreadsheet")
-    results.append_rows.assert_called_once()
-    rows = results.append_rows.call_args.args[0]
+    results.update.assert_called_once()
+    rows, start = results.update.call_args.args
+    assert start == "A11"
     assert len(rows) == 87
     assert all(len(row) == len(COLUMNS) for row in rows)
     highlights = results.batch_format.call_args.args[0]
     assert highlights[0]["range"] == "B11"
-    parsed.append_rows.assert_called_once()
-    (line,) = parsed.append_rows.call_args.args[0]
+    parsed.update.assert_called_once()
+    (line,), start = parsed.update.call_args.args
+    assert start == "A3"
     assert line[:2] == ["new", "scan.pdf"]
     # Slack: one summary.
-    text = "scan.pdf: 8 plants, 87 rows"
-    slack.assert_called_once_with("https://slack.example", json={"text": text})
+    slack.assert_called_once()

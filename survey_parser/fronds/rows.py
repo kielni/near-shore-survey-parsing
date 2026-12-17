@@ -86,12 +86,6 @@ class Cell:
     value: str | float | None = None
     uncertain: bool = False
 
-    def text(self) -> str:
-        """Return the value as written to the spreadsheet (7.0 as "7")."""
-        if self.value is None:
-            return ""
-        return self.value if isinstance(self.value, str) else f"{self.value:g}"
-
 
 @dataclass
 class ParsedScan:
@@ -105,14 +99,16 @@ class ParsedScan:
     """
 
     source: DriveFile
-    rows: list[list[str]] = field(default_factory=list)
+    rows: list[list[str | float]] = field(default_factory=list)
     uncertain_cells: list[tuple[int, int]] = field(default_factory=list)
     unwritten_colors: set[str] = field(default_factory=set)
     plants: int = 0
 
     def summary(self) -> str:
         """Return the scan's name and plant and row counts, as a line for Slack."""
-        summary = f"{self.source.name}: {self.plants} plants, {len(self.rows)} rows"
+        summary = (
+            f"parsed {self.source.name}: {self.plants} plants, {len(self.rows)} rows"
+        )
         if self.unwritten_colors:
             colors = ", ".join(sorted(self.unwritten_colors))
             summary += f"; tag counts not written, no column for: {colors}"
@@ -417,9 +413,13 @@ def build_rows(source: DriveFile, pages: list[FrondPage]) -> ParsedScan:
                     for n, cell in enumerate(row)
                     if cell.uncertain
                 ]
-                result.rows.append([cell.text() for cell in row])
+                # Numbers go in as numbers, so Sheets stores them as numbers.
+                result.rows.append(
+                    ["" if cell.value is None else cell.value for cell in row]
+                )
         if page.notes and len(result.rows) > first_row:
             row_text = result.rows[first_row]
             column = COLUMNS.index("notes")
-            row_text[column] = "; ".join(filter(None, [row_text[column], *page.notes]))
+            notes = [str(row_text[column]), *page.notes]
+            row_text[column] = "; ".join(filter(None, notes))
     return result

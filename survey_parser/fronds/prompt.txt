@@ -10,6 +10,7 @@ The table has one row per plant, with these printed columns: rep, depth, time, #
 - tag_columns: the tag color column headers exactly as written, in the order they appear (for example "#grn", "#ylw", "#wht", "Blk").
 - rows: one entry per plant row, in the order they appear on the page. Skip rows that are completely empty.
   - rep, depth, time, stipes: the rep, depth, time and #stipes cells.
+  - depth: a unit is sometimes written small after the number or under it, often in a different pen: "ft" or "m". A small "ft" can look like "*", "#" or "A". Include the unit with the depth (for example "35ft").
   - tags: one value per tag column, in the same order as tag_columns.
   - frond_lengths: the F1 to F12 cells in order, up to the last filled one. Keep any mark written with a length, such as "*".
   - row_text: words written in the row instead of values (for example "DEAD confirmed"), or empty.

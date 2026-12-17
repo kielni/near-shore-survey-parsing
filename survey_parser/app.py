@@ -112,7 +112,8 @@ def save_results(
 
     worksheet = spreadsheet.worksheet(PARSED_WORKSHEET)
     source = results.source
-    line = [source.id, source.name, datetime.now().isoformat(), str(len(results.rows))]
+    now = datetime.now().isoformat()
+    line: list[str | float] = [source.id, source.name, now, len(results.rows)]
     append_rows(worksheet, [line], [])
 
 
@@ -153,7 +154,17 @@ def handler(event: dict[str, Any], context: Any) -> None:
     parse_all()
 
 
+def e2e():
+    scans = find_new_scans()
+    print(scans)
+    scan = scans[0]
+    results = build_rows(scan, parse_scan(scan, FrondPage))
+    save_results(results)
+    print(results.summary())
+
+
 if __name__ == "__main__":
     logging.basicConfig(format="%(asctime)s %(name)s %(message)s")
 
-    parse_all()
+    # parse_all()
+    e2e()

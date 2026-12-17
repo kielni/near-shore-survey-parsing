@@ -9,7 +9,7 @@ import boto3
 import gspread
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
-from gspread.utils import ValueInputOption, a1_range_to_grid_range, rowcol_to_a1
+from gspread.utils import ValueInputOption, rowcol_to_a1
 from gspread.worksheet import CellFormat
 
 MODEL = "gpt-6-sol"
@@ -73,26 +73,26 @@ def open_spreadsheet(spreadsheet_id: str) -> gspread.Spreadsheet:
 
 def append_rows(
     worksheet: gspread.Worksheet,
-    rows: list[list[str]],
+    rows: list[list[str | float]],
     uncertain_cells: list[tuple[int, int]],
 ) -> None:
-    """Append rows to a worksheet and highlight the uncertain cells.
+    """Write rows after the last filled cell in column A; highlight uncertain cells.
 
     uncertain_cells lists the cells to highlight, as indexes into
     rows: (2, 5) is rows[2][5]. Values are written as they are (RAW), so
     Sheets doesn't convert dates and times.
     """
-    result: Any = worksheet.append_rows(
-        rows, value_input_option=ValueInputOption.raw, table_range="A1"
-    )
-    log.info(f"wrote {len(rows)} to {worksheet.title}")
+    first_row = len(worksheet.col_values(1)) + 1
+    missing = first_row + len(rows) - 1 - worksheet.row_count
+    if missing > 0:
+        # Sheets refuses to write past the last row of the grid.
+        worksheet.add_rows(missing)
+    worksheet.update(rows, f"A{first_row}", value_input_option=ValueInputOption.raw)
+    log.info(f"wrote {len(rows)} to {worksheet.title} from row {first_row}")
 
-    # The range the rows were written to, e.g. "'fronds'!A12:T83".
-    written = result["updates"]["updatedRange"].split("!")[-1]
-    first_row = a1_range_to_grid_range(written)["startRowIndex"]
     formats: list[CellFormat] = [
         {
-            "range": rowcol_to_a1(first_row + row + 1, column + 1),
+            "range": rowcol_to_a1(first_row + row, column + 1),
             # Light yellow.
             "format": {"backgroundColor": {"red": 1.0, "green": 0.95, "blue": 0.8}},
         }

@@ -97,6 +97,8 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 | Lambda | `CreateFunction`, `GetFunction`, `GetFunctionConfiguration`, `UpdateFunctionCode`, `UpdateFunctionConfiguration`, `DeleteFunction`, `TagResource`, `ListTags`, `InvokeFunction`, `PutFunctionEventInvokeConfig`, `UpdateFunctionEventInvokeConfig`, `GetFunctionEventInvokeConfig`, `DeleteFunctionEventInvokeConfig` | function `<function>` and its versions, such as `<function>:$LATEST` | set up, `make deploy`, `make invoke`, delete |
 | EventBridge Scheduler | `CreateSchedule`, `GetSchedule`, `UpdateSchedule`, `DeleteSchedule` | schedule `<function>` | the daily schedule |
 | S3 | `CreateBucket`, `DeleteBucket`, `PutBucketTagging`, `GetBucket*`, `ListBucket` | bucket `S3_BUCKET` | set up, delete |
+| S3 | `GetObject` | files in `S3_BUCKET` | reading saved OCR responses |
+| S3 | `PutObject` | files in `S3_BUCKET` | saving the OCR responses when you run the parser locally |
 | S3 | `DeleteObject` | files in `S3_BUCKET` | emptying the bucket before deleting it |
 | Systems Manager | `PutParameter`, `GetParameter*`, `DeleteParameters` | settings under `/survey-parser/` | the seven settings |
 | ECR | `GetAuthorizationToken` | any (ECR allows no narrower resource) | `make push` |
