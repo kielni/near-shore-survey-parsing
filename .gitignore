@@ -2,3 +2,6 @@ local.env
 comparison/data/results/
 __pycache__
 google-service-account.json
+survey_parser/service-account.json
+survey_parser/requirements.txt
+survey_parser/aws/policies/

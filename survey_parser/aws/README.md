@@ -5,9 +5,10 @@ The survey parser runs as a Lambda function. One IAM user sets it up and deploys
 | File | Purpose |
 |---|---|
 | `template.yaml` | describes the bucket, the function, its roles and the daily schedule |
-| `setup_infra.sh` | saves the settings to Parameter Store and creates or updates what `template.yaml` describes |
+| `setup_infra.sh` | saves the settings to Parameter Store, sets the image cleanup rule and creates or updates what `template.yaml` describes |
 | `user-policy.json` | what the IAM user may do |
 | `boundary-policy.json` | the most that the function's and schedule's roles may ever do |
+| `ecr-lifecycle.json` | deletes images that a newer push replaced |
 | `write_policies.py` | fills in the two policy files with the names in `local.env` |
 | `Dockerfile` | builds the function's image |
 
@@ -34,17 +35,17 @@ Git ignores both files.
 uv run aws/write_policies.py
 ```
 
-This writes `aws/policies/user-policy.json` and `aws/policies/boundary-policy.json`, with your names filled in. Git ignores them.
+This writes `aws/policies/<FUNCTION_NAME>-user.json` and `aws/policies/<FUNCTION_NAME>-boundary.json`, with your names filled in. Each file name is the name to give its policy in step 4. Git ignores them.
 
 ### 4. Create the AWS IAM user (root user, once)
 
 Sign in to the [AWS console](https://console.aws.amazon.com/) as the root user, the email address that owns the account. In IAM:
 
 1. **Create two policies** with the JSON editor ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/access_policies_create-console.html)). Paste each file as it is:
-   - `<FUNCTION_NAME>-boundary` from `aws/policies/boundary-policy.json`.
-   - `<FUNCTION_NAME>-user` from `aws/policies/user-policy.json`.
+   - `<FUNCTION_NAME>-user` from `aws/policies/<FUNCTION_NAME>-user.json`: what the IAM user may do.
+   - `<FUNCTION_NAME>-boundary` from `aws/policies/<FUNCTION_NAME>-boundary.json`: the limit on the function's roles. Setup applies it; don't attach it to the user.
 2. **Create the IAM user** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html)). Give the user console access with a password. Don't create access keys.
-3. **Attach two policies to the user** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_change-permissions.html#users_change_permissions-add-directly-console)): `<FUNCTION_NAME>-user` and the AWS managed policy `SignInLocalDevelopmentAccess`.
+3. **Give the user its permissions** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_change-permissions.html#users_change_permissions-add-directly-console)): attach `<FUNCTION_NAME>-user` from step 1, and `SignInLocalDevelopmentAccess`, a policy AWS provides that lets `aws login` work. Don't attach `<FUNCTION_NAME>-boundary`: `aws/setup_infra.sh` uses it in step 7.
 4. **Assign an MFA device** to the user, such as an authenticator app on the person's phone ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable_virtual.html)).
 
 ### 5. Sign in as the IAM user
@@ -67,7 +68,7 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 ### 7. Deploy
 
 1. `make push` builds the image and uploads it to ECR.
-2. `aws/setup_infra.sh` saves the settings to Parameter Store, then creates the bucket, the function, its roles and the schedule. From then on, the parser runs every day at 6 pm Pacific.
+2. `aws/setup_infra.sh` saves the settings to Parameter Store, sets the repository to delete replaced images, then creates the bucket, the function, its roles and the schedule. From then on, the parser runs every day at 6 pm Pacific.
 
 ### 8. Try it
 
@@ -93,13 +94,13 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 | IAM, only with the boundary | `CreateRole`, `PutRolePolicy`, `DeleteRolePolicy`, `AttachRolePolicy`, `DetachRolePolicy` | roles named `<function>-*` | the function and schedule roles |
 | IAM | `DeleteRole`, `GetRole`, `GetRolePolicy`, `TagRole` | roles named `<function>-*` | the function and schedule roles |
 | IAM | `PassRole`, only to Lambda and EventBridge Scheduler | roles named `<function>-*` | giving the roles to the function and schedule |
-| Lambda | `CreateFunction`, `GetFunction`, `GetFunctionConfiguration`, `UpdateFunctionCode`, `UpdateFunctionConfiguration`, `DeleteFunction`, `TagResource`, `ListTags`, `InvokeFunction`, `PutFunctionEventInvokeConfig`, `UpdateFunctionEventInvokeConfig`, `GetFunctionEventInvokeConfig`, `DeleteFunctionEventInvokeConfig` | function `<function>` | set up, `make deploy`, `make invoke`, delete |
+| Lambda | `CreateFunction`, `GetFunction`, `GetFunctionConfiguration`, `UpdateFunctionCode`, `UpdateFunctionConfiguration`, `DeleteFunction`, `TagResource`, `ListTags`, `InvokeFunction`, `PutFunctionEventInvokeConfig`, `UpdateFunctionEventInvokeConfig`, `GetFunctionEventInvokeConfig`, `DeleteFunctionEventInvokeConfig` | function `<function>` and its versions, such as `<function>:$LATEST` | set up, `make deploy`, `make invoke`, delete |
 | EventBridge Scheduler | `CreateSchedule`, `GetSchedule`, `UpdateSchedule`, `DeleteSchedule` | schedule `<function>` | the daily schedule |
 | S3 | `CreateBucket`, `DeleteBucket`, `PutBucketTagging`, `GetBucket*`, `ListBucket` | bucket `S3_BUCKET` | set up, delete |
 | S3 | `DeleteObject` | files in `S3_BUCKET` | emptying the bucket before deleting it |
 | Systems Manager | `PutParameter`, `GetParameter*`, `DeleteParameters` | settings under `/survey-parser/` | the seven settings |
 | ECR | `GetAuthorizationToken` | any (ECR allows no narrower resource) | `make push` |
-| ECR | `CreateRepository`, `DeleteRepository`, `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `GetDownloadUrlForLayer`, `GetRepositoryPolicy`, `SetRepositoryPolicy`, `BatchDeleteImage` | repository `ECR_REPO` | creating the repository, `make push`, Lambda's first access to the image, delete |
+| ECR | `CreateRepository`, `DeleteRepository`, `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `GetDownloadUrlForLayer`, `GetRepositoryPolicy`, `SetRepositoryPolicy`, `PutLifecyclePolicy`, `BatchDeleteImage` | repository `ECR_REPO` | creating the repository, `make push`, Lambda's first access to the image, deleting replaced images, delete |
 | CloudWatch Logs | `FilterLogEvents`, `DeleteLogGroup` | log group `/aws/lambda/<function>` | `make logs`, delete |
 
 The function and the schedule each run with their own set of permissions, called a role. A fixed limit, `aws/boundary-policy.json`, caps every role, and the user can't change it:
