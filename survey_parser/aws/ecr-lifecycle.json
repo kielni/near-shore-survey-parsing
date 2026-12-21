@@ -2,12 +2,12 @@
   "rules": [
     {
       "rulePriority": 1,
-      "description": "Delete images that a newer push replaced",
+      "description": "Keep the 3 newest parser images",
       "selection": {
-        "tagStatus": "untagged",
-        "countType": "sinceImagePushed",
-        "countUnit": "days",
-        "countNumber": 1
+        "tagStatus": "tagged",
+        "tagPrefixList": ["parser-"],
+        "countType": "imageCountMoreThan",
+        "countNumber": 3
       },
       "action": {
         "type": "expire"

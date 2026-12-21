@@ -4,4 +4,5 @@ __pycache__
 google-service-account.json
 survey_parser/service-account.json
 survey_parser/requirements.txt
+survey_parser/.aws-sam/
 survey_parser/aws/policies/

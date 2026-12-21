@@ -4,11 +4,12 @@ The survey parser runs as a Lambda function. One IAM user sets it up and deploys
 
 | File | Purpose |
 |---|---|
-| `template.yaml` | describes the bucket, the function, its roles and the daily schedule |
-| `setup_infra.sh` | saves the settings to Parameter Store, sets the image cleanup rule and creates or updates what `template.yaml` describes |
+| `../template.yaml` | describes the bucket, the function, its roles and the daily schedule |
+| `../samconfig.toml` | the options for `sam build` and `sam deploy` |
+| `setup_infra.sh` | saves the settings to Parameter Store and sets the image cleanup rule |
 | `user-policy.json` | what the IAM user may do |
 | `boundary-policy.json` | the most that the function's and schedule's roles may ever do |
-| `ecr-lifecycle.json` | deletes images that a newer push replaced |
+| `ecr-lifecycle.json` | keeps the 3 newest images and deletes older ones |
 | `write_policies.py` | fills in the two policy files with the names in `local.env` |
 | `Dockerfile` | builds the function's image |
 
@@ -18,7 +19,7 @@ Run every command from `survey_parser/`.
 
 ### 1. Prerequisites
 
-- The AWS CLI, version 2.32.0 or later, Docker and `uv`.
+- The AWS CLI, version 2.32.0 or later, the [AWS SAM CLI](https://docs.aws.amazon.com/serverless-application-model/latest/developerguide/install-sam-cli.html), Docker and `uv`.
 - A Google service account and its JSON key ([setup guide](../README.md)). The service account can view the Drive folder with the scans and edit the results spreadsheet.
 - A Google Sheet shared with the service account email. The spreadsheet must have two worksheets: a results worksheet (`FRONDS_RESULTS_SHEET`) with columns matching `COLUMNS` in `fronds/rows.py`, and a `parsed` worksheet with a header row (id, name, parsed date, parsed rows).
 
@@ -45,7 +46,7 @@ Sign in to the [AWS console](https://console.aws.amazon.com/) as the root user, 
    - `<FUNCTION_NAME>-user` from `aws/policies/<FUNCTION_NAME>-user.json`: what the IAM user may do.
    - `<FUNCTION_NAME>-boundary` from `aws/policies/<FUNCTION_NAME>-boundary.json`: the limit on the function's roles. Setup applies it; don't attach it to the user.
 2. **Create the IAM user** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html)). Give the user console access with a password. Don't create access keys.
-3. **Give the user its permissions** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_change-permissions.html#users_change_permissions-add-directly-console)): attach `<FUNCTION_NAME>-user` from step 1, and `SignInLocalDevelopmentAccess`, a policy AWS provides that lets `aws login` work. Don't attach `<FUNCTION_NAME>-boundary`: `aws/setup_infra.sh` uses it in step 7.
+3. **Give the user its permissions** ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_change-permissions.html#users_change_permissions-add-directly-console)): attach `<FUNCTION_NAME>-user` from step 1, and `SignInLocalDevelopmentAccess`, a policy AWS provides that lets `aws login` work. Don't attach `<FUNCTION_NAME>-boundary`: `make deploy` uses it in step 7.
 4. **Assign an MFA device** to the user, such as an authenticator app on the person's phone ([how](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_mfa_enable_virtual.html)).
 
 ### 5. Sign in as the IAM user
@@ -67,8 +68,8 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 
 ### 7. Deploy
 
-1. `make push` builds the image and uploads it to ECR.
-2. `aws/setup_infra.sh` saves the settings to Parameter Store, sets the repository to delete replaced images, then creates the bucket, the function, its roles and the schedule. From then on, the parser runs every day at 6 pm Pacific.
+1. `aws/setup_infra.sh` saves the settings to Parameter Store and sets the repository to keep only the 3 newest images.
+2. `make deploy` builds the image, uploads it to ECR and shows the changes it will make. Answer `y` to create the bucket, the function, its roles and the schedule. From then on, the parser runs every day at 6 pm Pacific.
 
 ### 8. Try it
 
@@ -79,8 +80,8 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 
 | To change | Run |
 |---|---|
-| code, the prompt or dependencies | `make deploy` |
-| a setting in `local.env`, the Google key or `aws/template.yaml` | `aws/setup_infra.sh` |
+| code, the prompt, dependencies or `template.yaml` | `make deploy` |
+| a setting in `local.env`, the Google key or `aws/ecr-lifecycle.json` | `aws/setup_infra.sh` |
 
 ## Permissions
 
@@ -101,8 +102,8 @@ aws ecr create-repository --repository-name "$ECR_REPO"
 | S3 | `PutObject` | files in `S3_BUCKET` | saving the OCR responses when you run the parser locally |
 | S3 | `DeleteObject` | files in `S3_BUCKET` | emptying the bucket before deleting it |
 | Systems Manager | `PutParameter`, `GetParameter*`, `DeleteParameters` | settings under `/survey-parser/` | the seven settings |
-| ECR | `GetAuthorizationToken` | any (ECR allows no narrower resource) | `make push` |
-| ECR | `CreateRepository`, `DeleteRepository`, `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `GetDownloadUrlForLayer`, `GetRepositoryPolicy`, `SetRepositoryPolicy`, `PutLifecyclePolicy`, `BatchDeleteImage` | repository `ECR_REPO` | creating the repository, `make push`, Lambda's first access to the image, deleting replaced images, delete |
+| ECR | `GetAuthorizationToken` | any (ECR allows no narrower resource) | `make deploy` |
+| ECR | `CreateRepository`, `DeleteRepository`, `BatchCheckLayerAvailability`, `InitiateLayerUpload`, `UploadLayerPart`, `CompleteLayerUpload`, `PutImage`, `BatchGetImage`, `GetDownloadUrlForLayer`, `GetRepositoryPolicy`, `SetRepositoryPolicy`, `PutLifecyclePolicy`, `BatchDeleteImage` | repository `ECR_REPO` | creating the repository, `make deploy`, Lambda's first access to the image, deleting old images, delete |
 | CloudWatch Logs | `FilterLogEvents`, `DeleteLogGroup` | log group `/aws/lambda/<function>` | `make logs`, delete |
 
 The function and the schedule each run with their own set of permissions, called a role. A fixed limit, `aws/boundary-policy.json`, caps every role, and the user can't change it:
