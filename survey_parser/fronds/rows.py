@@ -35,11 +35,11 @@ COLUMNS = [
     "depth",
     "time",
     "total_frond",
-    "number_grn",
     "number_ylw",
     "number_wht",
     "number_blk",
     "number_blue",
+    "number_pink",
     "frond",
     "frond_length",
     "damaged_stipe",
@@ -69,15 +69,6 @@ SITES = [
     Site("SQPT02", "FOR", "Shallow"),
 ]
 
-# Spellings of the same tag color. Any other color keeps its own spelling.
-TAG_COLOR_ALIASES = {
-    "green": "grn",
-    "yellow": "ylw",
-    "white": "wht",
-    "black": "blk",
-    "bk": "blk",
-}
-
 
 @dataclass
 class Cell:
@@ -93,26 +84,17 @@ class ParsedScan:
 
     source is the scan's file in Google Drive.
     uncertain_cells lists the cells to highlight, as indexes into
-    rows: (2, 5) is rows[2][5]. unwritten_colors are the tag colors with
-    counts on the sheet but no column in the results worksheet. plants is
-    the number of plants written.
+    rows: (2, 5) is rows[2][5]. plants is the number of plants written.
     """
 
     source: DriveFile
     rows: list[list[str | float]] = field(default_factory=list)
     uncertain_cells: list[tuple[int, int]] = field(default_factory=list)
-    unwritten_colors: set[str] = field(default_factory=set)
     plants: int = 0
 
     def summary(self) -> str:
         """Return the scan's name and plant and row counts, as a line for Slack."""
-        summary = (
-            f"parsed {self.source.name}: {self.plants} plants, {len(self.rows)} rows"
-        )
-        if self.unwritten_colors:
-            colors = ", ".join(sorted(self.unwritten_colors))
-            summary += f"; tag counts not written, no column for: {colors}"
-        return summary
+        return f"parsed {self.source.name}: {self.plants} plants, {len(self.rows)} rows"
 
 
 def parse_number(text: str) -> tuple[float | None, bool]:
@@ -218,14 +200,17 @@ def parse_time(text: str) -> str | None:
 
 
 def parse_date(text: str) -> str | None:
-    """Read a date ("260729", "20260729", "8/26/26", "7/20/2026") as YYYYMMDD."""
+    """Read a date as YYYYMMDD.
+
+    Accepts "260729", "20260729", "2026 07-29", "8/26/26" and "7/20/2026".
+    """
     text = text.strip()
     if re.fullmatch(r"[\d.\s]+", text):
         text = re.sub(r"[.\s]", "", text)
     if re.fullmatch(r"\d{6}", text):
         year, month, day = f"20{text[:2]}", text[2:4], text[4:]
-    elif re.fullmatch(r"\d{8}", text):
-        year, month, day = text[:4], text[4:6], text[6:]
+    elif match := re.fullmatch(r"(\d{4})[-\s]*(\d{2})[-\s]*(\d{2})", text):
+        year, month, day = match.groups()
     elif match := re.fullmatch(r"(\d{1,2})/(\d{1,2})/(\d{2}|\d{4})", text):
         month, day, year = match.groups()
         year = year if len(year) == 4 else f"20{year}"
@@ -304,42 +289,36 @@ def circled_unit(text: str) -> str | None:
     return None
 
 
-def tag_column(header: str) -> str:
-    """Return the results column for a tag color header ("#Blk": number_blk)."""
-    name = header.lower().replace("#", "").replace(" ", "")
-    return f"number_{TAG_COLOR_ALIASES.get(name, name)}"
-
-
 def is_free_text(text: str) -> bool:
     """Return True if a cell holds words rather than a value ("DEAD")."""
     units = {"m", "ft", "feet", "min", "mins"}
     return any(word.lower() not in units for word in re.findall(r"[A-Za-z]{2,}", text))
 
 
-def plant_texts(plant: FrondRow, tag_columns: list[str]) -> list[tuple[str, str, bool]]:
+def plant_texts(plant: FrondRow) -> list[tuple[str, str, bool]]:
     """Return a plant's cells in sheet order, as (column, text, uncertain).
 
     Frond lengths are named F1 to F12; other cells by their results column.
     """
     if len(plant.frond_lengths) > 12:
         log.warning(f"plant {plant.rep}: {len(plant.frond_lengths)} lengths, kept 12")
-    # (column, text, names the model may use for the field in uncertain)
+    # (column, text, the field's name in uncertain)
     cells = [
-        ("plant_ID", plant.rep, {"rep"}),
-        ("depth", plant.depth, {"depth"}),
-        ("time", plant.time, {"time"}),
-        ("total_frond", plant.stipes, {"stipes"}),
+        ("plant_ID", plant.rep, "rep"),
+        ("depth", plant.depth, "depth"),
+        ("time", plant.time, "time"),
+        ("total_frond", plant.stipes, "stipes"),
+        ("number_ylw", plant.ylw, "ylw"),
+        ("number_wht", plant.wht, "wht"),
+        ("number_blk", plant.blk, "blk"),
+        ("number_blue", plant.blue, "blue"),
+        ("number_pink", plant.pink, "pink"),
     ]
     cells += [
-        (tag_column(header), text, {"tags", header})
-        for header, text in zip(tag_columns, plant.tags)
-    ]
-    cells += [
-        (f"F{n}", text, {"frond_lengths"})
+        (f"F{n}", text, "frond_lengths")
         for n, text in enumerate(plant.frond_lengths[:12], start=1)
     ]
-    uncertain = set(plant.uncertain)
-    return [(column, text, bool(names & uncertain)) for column, text, names in cells]
+    return [(column, text, name in plant.uncertain) for column, text, name in cells]
 
 
 def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
@@ -351,7 +330,7 @@ def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
     cells: dict[str, Cell] = {}
     fronds: list[dict[str, Cell]] = []
     words: list[str] = []
-    for column, text, uncertain in plant_texts(plant, page.tag_columns):
+    for column, text, uncertain in plant_texts(plant):
         if is_free_text(text):
             words.append(text.strip())
         elif column == "plant_ID":
@@ -385,7 +364,8 @@ def plant_rows(plant: FrondRow, page: FrondPage) -> list[dict[str, Cell]]:
 def has_data(plant: FrondRow) -> bool:
     """Return True if anything is written in the plant's row."""
     texts = [plant.rep, plant.depth, plant.time, plant.stipes, plant.row_text]
-    return any(text.strip() for text in texts + plant.tags + plant.frond_lengths)
+    texts += [plant.ylw, plant.wht, plant.blk, plant.blue, plant.pink]
+    return any(text.strip() for text in texts + plant.frond_lengths)
 
 
 def build_rows(source: DriveFile, pages: list[FrondPage]) -> ParsedScan:
@@ -402,9 +382,6 @@ def build_rows(source: DriveFile, pages: list[FrondPage]) -> ParsedScan:
             if not has_data(plant):
                 continue
             result.plants += 1
-            for header, count in zip(page.tag_columns, plant.tags):
-                if count.strip() and tag_column(header) not in COLUMNS:
-                    result.unwritten_colors.add(header)
             for plant_row in plant_rows(plant, page):
                 cells = shared | plant_row
                 row = [cells.get(column, Cell()) for column in COLUMNS]

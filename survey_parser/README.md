@@ -16,7 +16,7 @@ Every day at 6 pm Pacific, the parser:
    - Words written in a row, such as "DEAD", go in `notes`, and notes written outside the table go in the `notes` of the page's first row.
    - It leaves `observer` and `buddy` blank and puts the model's name in `name_of_data_enterer`.
 4. **Writes the rows.** It adds the rows below the last row of the results worksheet and highlights uncertain results in light yellow. These are values where the model wasn't sure, the parser had to guess (a site code that matches no known site), or boxes with writing it couldn't read as a value. It then adds the scan to the `parsed` worksheet.
-5. **Reports to Slack.** It posts one line per scan: the number of plants and rows, or the reason the scan failed. It also lists tag colors that have counts on the sheet but no column in the results worksheet.
+5. **Reports to Slack.** It posts one line per scan: the number of plants and rows, or the reason the scan failed.
 
 If a scan fails, the parser leaves it out of the `parsed` worksheet and tries it again the next day.
 
@@ -24,7 +24,7 @@ If a scan fails, the parser leaves it out of the `parsed` worksheet and tries it
 
 - **A Google Drive folder with the scans**, as PDFs. Each page needs its own header (site, date, depth units). The parser expects the pages sideways, as the lab's scanner saves them, and turns them upright.
 - **A results spreadsheet** in Google Sheets with two worksheets:
-  - a results worksheet whose first row holds these column names, in this order: `name_of_data_enterer`, `site`, `site_type`, `zone`, `date`, `observer`, `buddy`, `depth_units`, `plant_ID`, `depth`, `time`, `total_frond`, `number_grn`, `number_ylw`, `number_wht`, `number_blk`, `number_blue`, `frond`, `frond_length`, `damaged_stipe`, `notes`
+  - a results worksheet whose first row holds these column names, in this order: `name_of_data_enterer`, `site`, `site_type`, `zone`, `date`, `observer`, `buddy`, `depth_units`, `plant_ID`, `depth`, `time`, `total_frond`, `number_ylw`, `number_wht`, `number_blk`, `number_blue`, `number_pink`, `frond`, `frond_length`, `damaged_stipe`, `notes`
   - a worksheet named `parsed` whose first row holds `id`, `name`, `parsed date`, `parsed rows`. The parser adds one row per scan it parses.
 - **A Google service account** that can view the scans folder and edit the spreadsheet. See [Google service account](#google-service-account) and [Share the scans folder and results spreadsheet](#share-the-scans-folder-and-results-spreadsheet) below.
 - **A Slack channel** for the daily report, and an incoming webhook for it. See [Let the Lambda function post to Slack](#let-the-lambda-function-post-to-slack).

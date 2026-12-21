@@ -23,7 +23,11 @@ class FrondRow(BaseModel):
     depth: str
     time: str
     stipes: str
-    tags: list[str]
+    ylw: str
+    wht: str
+    blk: str
+    blue: str
+    pink: str
     frond_lengths: list[str]
     row_text: str
     uncertain: list[str]
@@ -40,6 +44,5 @@ class FrondPage(BaseModel):
     site: str
     date: str
     depth_units: str
-    tag_columns: list[str]
     rows: list[FrondRow]
     notes: list[str]

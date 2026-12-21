@@ -6,12 +6,11 @@ The page has a header and a table. Header fields:
 - date: the Date box.
 - depth_units: the word circled under "Depth Units (circle one)": "Meters" or "Feet", or empty if neither is circled.
 
-The table has one row per plant, with these printed columns: rep, depth, time, #stipes, #grn, #ylw, #wht, F1 to F12. Extra tag color columns are sometimes added by hand, usually to the right of F12 (for example "Blk").
-- tag_columns: the tag color column headers exactly as written, in the order they appear (for example "#grn", "#ylw", "#wht", "Blk").
+The table has one row per plant, with these printed columns: rep, depth, time, #stipes, #ylw, #wht, #blk, #blue, #pink, F1 to F12.
 - rows: one entry per plant row, in the order they appear on the page. Skip rows that are completely empty.
   - rep, depth, time, stipes: the rep, depth, time and #stipes cells.
   - depth: a unit is sometimes written small after the number or under it, often in a different pen: "ft" or "m". A small "ft" can look like "*", "#" or "A". Include the unit with the depth (for example "35ft").
-  - tags: one value per tag column, in the same order as tag_columns.
+  - ylw, wht, blk, blue, pink: the #ylw, #wht, #blk, #blue and #pink cells (counts of colored tags).
   - frond_lengths: the F1 to F12 cells in order, up to the last filled one. Keep any mark written with a length, such as "*".
   - row_text: words written in the row instead of values (for example "DEAD confirmed"), or empty.
   - uncertain: the names of the fields in this row you are not sure you read correctly (for example "depth", "frond_lengths").
@@ -19,6 +18,7 @@ The table has one row per plant, with these printed columns: rep, depth, time, #
 
 Rules:
 - Extract all visible handwriting.
+- Ignore faint remains of erased writing; treat the cell as if only the darker writing is there.
 - Transcribe exactly what is written. Do not correct, convert or normalize anything: keep letters, dashes, symbols and units as written.
 - Do not infer missing information.
 - If a field is blank, use an empty string. If it is written but unreadable, use an empty string and list it in uncertain.

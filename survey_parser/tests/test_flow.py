@@ -75,16 +75,18 @@ def test_parse_all(monkeypatch: pytest.MonkeyPatch) -> None:
     assert openai.responses.create.call_count == len(responses)
     assert aws.put_object.call_args.kwargs["Bucket"] == "bucket"
     assert json.loads(aws.put_object.call_args.kwargs["Body"]) == responses
-    # Sheets: adds a row for each of the 87 fronds measured, highlights the
-    # uncertain cells in the new rows, and records the scan.
+    # Sheets: adds 33 rows (32 fronds, and a plant with no lengths), highlights
+    # uncertain cells such as plant 7's time, and records the scan.
     sheets.open_by_key.assert_called_with("spreadsheet")
     results.update.assert_called_once()
     rows, start = results.update.call_args.args
     assert start == "A11"
-    assert len(rows) == 87
+    assert len(rows) == 33
     assert all(len(row) == len(COLUMNS) for row in rows)
+    # The model read this date as "2026 12-14".
+    assert {row[COLUMNS.index("date")] for row in rows} == {"20261214"}
     highlights = results.batch_format.call_args.args[0]
-    assert highlights[0]["range"] == "B11"
+    assert "K27" in [highlight["range"] for highlight in highlights]
     parsed.update.assert_called_once()
     (line,), start = parsed.update.call_args.args
     assert start == "A3"
