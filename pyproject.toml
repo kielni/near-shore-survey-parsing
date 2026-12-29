@@ -16,6 +16,7 @@ dependencies = [
     "pandas>=3.1.0",
     "pydantic>=2.14.2",
     "pymupdf>=2.0",
+    "types-pyyaml>=6.0.12.20261217",
 ]
 
 [dependency-groups]
@@ -29,3 +30,10 @@ dev = [
 # Textractor ships without type hints.
 module = "textractor.*"
 ignore_missing_imports = true
+
+[tool.mypy]
+# survey_parser is a separate project with its own environment and lint.
+exclude = ["^survey_parser/"]
+
+[tool.ruff]
+extend-exclude = ["survey_parser"]

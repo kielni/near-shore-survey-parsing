@@ -1,0 +1,8 @@
+version = 0.1
+
+[default.build.parameters]
+use_buildkit = true
+
+[default.deploy.parameters]
+capabilities = "CAPABILITY_IAM"
+confirm_changeset = true

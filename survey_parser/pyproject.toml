@@ -1,0 +1,32 @@
+[project]
+name = "survey-parser"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Kimberly Nicholls", email = "1649528+kielni@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "boto3[crt]>=1.43.122",
+    "google-api-python-client>=2.204.1",
+    "gspread>=6.2.1",
+    "httpx>=0.29.0",
+    "openai>=3.42.0",
+    "pydantic>=2.14.2",
+    "pymupdf>=2.0",
+]
+
+[dependency-groups]
+dev = [
+    "boto3-stubs[s3,ssm]>=1.44.23",
+    "google-api-python-client-stubs>=1.40.0",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "python-dotenv>=1.2.4",
+    "ruff>=0.17.7",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
